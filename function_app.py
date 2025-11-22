@@ -36,7 +36,7 @@ def QueueTriggerPokeReport(azqueue: func.QueueMessage):
     csv_bytes = generate_csv(pokemons)
     logging.info(f"CSV generado")
 
-    blob_name = f'{request["type"]}_type_pokemon_report_{id}.csv'
+    blob_name = f"poke_report_{id}.csv"
     logging.info(f"Blob {blob_name} generado")
 
     upload_csv_blob_storage(blob_name=blob_name, data=csv_bytes)
@@ -64,13 +64,46 @@ def get_pokemons(type: str)-> dict:
     pokemons = [ p["pokemon"] for p in pokemon_entries ]
     return pokemons
 
+def get_pokemon_stats(url: str)-> dict:
+    response = requests.get(url)
+    data = response.json()
+    stat_entries = data.get("stats", [])
+    stat_names = [ p["stat"]["name"] for p in stat_entries ]
+    stat_values = [ p["base_stat"] for p in stat_entries ]
+    return {"stat_names": stat_names,"stat_values":stat_values}
+
+def get_pokemon_moves(url: str)-> list:
+    response = requests.get(url)
+    data = response.json()
+    moves_entries = data.get("moves", [])
+    moves = [move["move"]["name"] for move in moves_entries]
+    return moves
+
+
 def get_request(id: int) -> dict:
     response = requests.get(f"{DOMAIN}/api/request/{id}")
     return response.json()[0]
 
 def generate_csv(pokemon_list: list) -> bytes:
     df = pd.DataFrame(pokemon_list)
+    all_moves = []
     output = io.StringIO()
+    for index,url in enumerate(df["url"]):
+        stats = get_pokemon_stats(url)
+
+        for i in range(len(stats["stat_names"])):
+            stat_name = stats["stat_names"][i]
+            stat_value = stats["stat_values"][i]
+            if stat_name not in df.columns:
+                df[stat_name] = "" 
+
+            df.at[index, stat_name] = stat_value
+
+        moves = get_pokemon_moves(url)
+        string_of_moves = "_".join(moves)
+        all_moves.append(string_of_moves)
+
+    df["moves"] = all_moves
     pokemon_csv = df.to_csv(output, index=False, encoding='utf-8')
     csv_bytes = output.getvalue().encode('utf-8')
     output.close()
